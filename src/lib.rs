@@ -2,6 +2,7 @@ use anyhow::{Context, Result};
 use bourso_api::{
     account::{Account, AccountKind},
     client::{
+        banking::{calculate_transaction_balances, transactions_to_csv},
         trade::{order::OrderSide, tick::QuoteTab},
         transfer::TransferProgress,
         BoursoWebClient,
@@ -118,6 +119,7 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
         // These matches require authentication
         Some(("accounts", _))
         | Some(("transactions", _))
+        | Some(("positions", _))
         | Some(("balance", _))
         | Some(("trade", _))
         | Some(("transfer", _)) => (),
@@ -363,6 +365,100 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
                 "Transfer of {} from account {} to account {} successful ✅",
                 amount, from_account.id, to_account.id
             );
+        }
+
+        Some(("transactions", transactions_matches)) => {
+            accounts = web_client.get_accounts(None).await?;
+
+            let account_id = transactions_matches
+                .get_one::<String>("account")
+                .map(|s| s.as_str())
+                .unwrap();
+            let pages = *transactions_matches.get_one::<usize>("pages").unwrap_or(&1);
+            let format = transactions_matches
+                .get_one::<String>("format")
+                .map(|s| s.as_str())
+                .unwrap_or("json");
+            let output_file = transactions_matches
+                .get_one::<String>("output")
+                .map(|s| s.as_str());
+
+            // Get account from previously fetched accounts
+            let account = accounts
+                .iter()
+                .find(|a| a.id == account_id)
+                .context("Account not found. Are you sure you have access to it? Run `bourso accounts` to list your accounts")?;
+
+            if account.kind != AccountKind::Banking {
+                return Err(anyhow::anyhow!("Account is not a banking account. Use `bourso positions` for trading accounts."));
+            }
+
+            let mut transactions = web_client
+                .get_banking_transactions_with_pages(account, pages)
+                .await?;
+
+            // Calculate balances starting from the account's current balance
+            // Convert account.balance (isize) to i64 for consistency
+            let initial_balance = account.balance as i64;
+            calculate_transaction_balances(&mut transactions, initial_balance);
+
+            info!("Found {} transactions for account {}", transactions.len(), account.name);
+            
+            match format {
+                "csv" => {
+                    let csv_content = transactions_to_csv(&transactions);
+                    if let Some(output_path) = output_file {
+                        use std::fs::File;
+                        use std::io::Write;
+                        let mut file = File::create(output_path)
+                            .context(format!("Failed to create output file: {}", output_path))?;
+                        file.write_all(csv_content.as_bytes())
+                            .context(format!("Failed to write to output file: {}", output_path))?;
+                        info!("CSV exported to: {}", output_path);
+                    } else {
+                        println!("{}", csv_content);
+                    }
+                }
+                _ => {
+                    if let Some(output_path) = output_file {
+                        use std::fs::File;
+                        use std::io::Write;
+                        let json_content = serde_json::to_string_pretty(&transactions)
+                            .context("Failed to serialize transactions to JSON")?;
+                        let mut file = File::create(output_path)
+                            .context(format!("Failed to create output file: {}", output_path))?;
+                        file.write_all(json_content.as_bytes())
+                            .context(format!("Failed to write to output file: {}", output_path))?;
+                        info!("JSON exported to: {}", output_path);
+                    } else {
+                        println!("{:#?}", transactions);
+                    }
+                }
+            }
+        }
+
+        Some(("positions", positions_matches)) => {
+            accounts = web_client.get_accounts(None).await?;
+
+            let account_id = positions_matches
+                .get_one::<String>("account")
+                .map(|s| s.as_str())
+                .unwrap();
+
+            // Get account from previously fetched accounts
+            let account = accounts
+                .iter()
+                .find(|a| a.id == account_id)
+                .context("Account not found. Are you sure you have access to it? Run `bourso accounts` to list your accounts")?;
+
+            if account.kind != AccountKind::Trading {
+                return Err(anyhow::anyhow!("Account is not a trading account. Use `bourso transactions` for banking accounts."));
+            }
+
+            let positions = web_client.get_trading_positions(account).await?;
+
+            info!("Found {} positions for account {}", positions.len(), account.name);
+            println!("{:#?}", positions);
         }
 
         _ => unreachable!(),

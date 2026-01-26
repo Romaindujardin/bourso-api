@@ -1,4 +1,5 @@
 pub mod account;
+pub mod banking;
 pub mod config;
 pub mod error;
 pub mod trade;

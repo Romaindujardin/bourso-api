@@ -33,6 +33,35 @@ impl BoursoWebClient {
         ))?;
         Ok(summary)
     }
+
+    /// Get the positions list for a trading account.
+    ///
+    /// # Arguments
+    ///
+    /// * `account` - The trading account to get positions from. Must be a trading account.
+    ///
+    /// # Returns
+    ///
+    /// A vector of positions for the given account.
+    #[cfg(not(tarpaulin_include))]
+    pub async fn get_trading_positions(&self, account: &Account) -> Result<Vec<PositionSummary>> {
+        if account.kind != AccountKind::Trading {
+            return Err(anyhow::anyhow!("Account is not a trading account"));
+        }
+
+        let summary = self.get_trading_summary(account.clone()).await?;
+
+        // Find the positions item in the summary
+        for item in summary {
+            if item.id == "positions" {
+                if let Some(positions) = item.positions {
+                    return Ok(positions);
+                }
+            }
+        }
+
+        Ok(Vec::new())
+    }
 }
 
 fn get_trading_base_url(config: &Config) -> Result<String> {

@@ -193,6 +193,37 @@ async fn main() -> Result<()> {
                         .required(false)
                 )
         )
+        .subcommand(
+            Command::new("transactions")
+                .about("List transactions for a banking account (relevé de compte)")
+                .arg(account_arg.clone())
+                .arg(
+                    Arg::new("pages")
+                        .long("pages")
+                        .help("How many 'pages' of movements to fetch (best-effort, mimics 'Charger plus')")
+                        .default_value("1")
+                        .value_parser(clap::value_parser!(usize)),
+                )
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .help("Output format: 'json' (default) or 'csv'")
+                        .default_value("json")
+                        .value_parser(["json", "csv"]),
+                )
+                .arg(
+                    Arg::new("output")
+                        .short('o')
+                        .long("output")
+                        .help("Output file path (if not specified, output goes to stdout)")
+                        .value_parser(clap::value_parser!(String)),
+                )
+        )
+        .subcommand(
+            Command::new("positions")
+                .about("List positions for a trading account")
+                .arg(account_arg.clone())
+        )
         .arg(
             Arg::new("credentials")
                 .long("credentials")
