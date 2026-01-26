@@ -281,16 +281,16 @@ Extract transactions from your banking accounts with pagination support:
 
 ```bash
 # Get first page of transactions (JSON output to terminal)
-./bourso-cli transactions --account ...
+./target/release/bourso-cli transactions --account ...
 
 # Get 10 pages of transactions
-./bourso-cli transactions --account ... --pages 10
+./target/release/bourso-cli transactions --account ... --pages 10
 
 # Export to CSV file
-./bourso-cli transactions --account ... --pages 10 --format csv --output transactions.csv
+./target/release/bourso-cli transactions --account ... --pages 10 --format csv --output transactions.csv
 
 # Export to JSON file
-./bourso-cli transactions --account ... --pages 10 --format json --output transactions.json
+./target/release/bourso-cli transactions --account ... --pages 10 --format json --output transactions.json
 ```
 
 The extracted transactions include:
@@ -308,7 +308,7 @@ The extracted transactions include:
 List positions for your trading accounts:
 
 ```
-./bourso-cli positions --account <trading_account_id>
+./target/release/bourso-cli positions --account ...
 ```
 
 - `--account`: The trading account ID (get it from `bourso accounts --trading`)
