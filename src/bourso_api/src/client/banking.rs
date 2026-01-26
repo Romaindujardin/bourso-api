@@ -215,8 +215,13 @@ impl BoursoWebClient {
                         all_transactions.push(t);
                     }
                 } else {
-                    // fallback dedupe
-                    if !all_transactions.iter().any(|x| x.date == t.date && x.label == t.label && x.amount == t.amount) {
+                    // fallback dedupe - check more fields to allow legitimate duplicate transactions
+                    // Only skip if date, value_date, label, AND amount all match
+                    if !all_transactions.iter().any(|x| 
+                        x.date == t.date && 
+                        x.value_date == t.value_date && 
+                        x.label == t.label && 
+                        x.amount == t.amount) {
                         all_transactions.push(t);
                     }
                 }
@@ -749,10 +754,18 @@ fn extract_transactions_from_html(html: &str) -> Result<Vec<BankingTransaction>>
                     match parse_transaction_from_movement_element(id, &context_html, &html) {
                         Ok(transaction) => {
                             info!("Successfully parsed transaction: {} - {} - {} euros", transaction.date, transaction.label, transaction.amount);
-                            // Avoid duplicates
-                            if !all_transactions.iter().any(|t: &BankingTransaction| 
-                                t.label == transaction.label && 
-                                t.amount == transaction.amount) {
+                            // Avoid duplicates - use reference if available, otherwise check multiple fields
+                            let is_duplicate = if let Some(ref_id) = &transaction.reference {
+                                all_transactions.iter().any(|t: &BankingTransaction| 
+                                    t.reference.as_ref() == Some(ref_id))
+                            } else {
+                                all_transactions.iter().any(|t: &BankingTransaction| 
+                                    t.date == transaction.date && 
+                                    t.value_date == transaction.value_date && 
+                                    t.label == transaction.label && 
+                                    t.amount == transaction.amount)
+                            };
+                            if !is_duplicate {
                                 all_transactions.push(transaction);
                             }
                         }
@@ -789,10 +802,18 @@ fn extract_transactions_from_html(html: &str) -> Result<Vec<BankingTransaction>>
                                 match parse_transaction_from_movement_element(id, "", list_content.as_str()) {
                                     Ok(transaction) => {
                                         debug!("Successfully parsed transaction: {} - {} - {}", transaction.date, transaction.label, transaction.amount);
-                                        // Avoid duplicates
-                                        if !all_transactions.iter().any(|t: &BankingTransaction| 
-                                            t.label == transaction.label && 
-                                            t.amount == transaction.amount) {
+                                        // Avoid duplicates - use reference if available, otherwise check multiple fields
+                                        let is_duplicate = if let Some(ref_id) = &transaction.reference {
+                                            all_transactions.iter().any(|t: &BankingTransaction| 
+                                                t.reference.as_ref() == Some(ref_id))
+                                        } else {
+                                            all_transactions.iter().any(|t: &BankingTransaction| 
+                                                t.date == transaction.date && 
+                                                t.value_date == transaction.value_date && 
+                                                t.label == transaction.label && 
+                                                t.amount == transaction.amount)
+                                        };
+                                        if !is_duplicate {
                                             all_transactions.push(transaction);
                                         }
                                     }
