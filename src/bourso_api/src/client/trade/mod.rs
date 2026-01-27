@@ -149,3 +149,48 @@ pub struct AccountSummary {
     /// Cash deposited
     pub contribution: f64,
 }
+
+/// Convert positions to CSV format
+pub fn positions_to_csv(positions: &[PositionSummary]) -> String {
+    let mut csv = String::new();
+    
+    // CSV header with all relevant fields
+    csv.push_str("symbol,label,quantity,buying_price,amount,last,variation,gain_loss,gain_loss_percent,last_movement_date,currency\n");
+    
+    // CSV rows
+    for pos in positions {
+        csv.push_str(&format!(
+            "{},{},{:.qd$},{:.bd$},{:.ad$},{:.ld$},{:.vd$},{:.gd$},{:.gpd$}%,{},{}\n",
+            pos.symbol,
+            escape_csv_field(&pos.label),
+            pos.quantity.value,
+            pos.buying_price.value,
+            pos.amount.value,
+            pos.last.value,
+            pos.var.value,
+            pos.gain_loss.value,
+            pos.gain_loss_percent.value,
+            pos.last_movement_date,
+            pos.amount.currency.as_ref().unwrap_or(&String::from("EUR")),
+            qd = pos.quantity.decimals as usize,
+            bd = pos.buying_price.decimals as usize,
+            ad = pos.amount.decimals as usize,
+            ld = pos.last.decimals as usize,
+            vd = pos.var.decimals as usize,
+            gd = pos.gain_loss.decimals as usize,
+            gpd = pos.gain_loss_percent.decimals as usize,
+        ));
+    }
+    
+    csv
+}
+
+/// Escape CSV field (wrap in quotes if contains comma, quote, or newline)
+fn escape_csv_field(field: &str) -> String {
+    if field.contains(',') || field.contains('"') || field.contains('\n') {
+        format!("\"{}\"", field.replace('"', "\"\""))
+    } else {
+        field.to_string()
+    }
+}
+

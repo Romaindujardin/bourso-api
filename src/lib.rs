@@ -3,7 +3,7 @@ use bourso_api::{
     account::{Account, AccountKind},
     client::{
         banking::{calculate_transaction_balances, transactions_to_csv},
-        trade::{order::OrderSide, tick::QuoteTab},
+        trade::{order::OrderSide, tick::QuoteTab, positions_to_csv},
         transfer::TransferProgress,
         BoursoWebClient,
     },
@@ -444,6 +444,13 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
                 .get_one::<String>("account")
                 .map(|s| s.as_str())
                 .unwrap();
+            let format = positions_matches
+                .get_one::<String>("format")
+                .map(|s| s.as_str())
+                .unwrap_or("json");
+            let output_file = positions_matches
+                .get_one::<String>("output")
+                .map(|s| s.as_str());
 
             // Get account from previously fetched accounts
             let account = accounts
@@ -458,7 +465,38 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
             let positions = web_client.get_trading_positions(account).await?;
 
             info!("Found {} positions for account {}", positions.len(), account.name);
-            println!("{:#?}", positions);
+            
+            match format {
+                "csv" => {
+                    let csv_content = positions_to_csv(&positions);
+                    if let Some(output_path) = output_file {
+                        use std::fs::File;
+                        use std::io::Write;
+                        let mut file = File::create(output_path)
+                            .context(format!("Failed to create output file: {}", output_path))?;
+                        file.write_all(csv_content.as_bytes())
+                            .context(format!("Failed to write to output file: {}", output_path))?;
+                        info!("CSV exported to: {}", output_path);
+                    } else {
+                        println!("{}", csv_content);
+                    }
+                }
+                _ => {
+                    if let Some(output_path) = output_file {
+                        use std::fs::File;
+                        use std::io::Write;
+                        let json_content = serde_json::to_string_pretty(&positions)
+                            .context("Failed to serialize positions to JSON")?;
+                        let mut file = File::create(output_path)
+                            .context(format!("Failed to create output file: {}", output_path))?;
+                        file.write_all(json_content.as_bytes())
+                            .context(format!("Failed to write to output file: {}", output_path))?;
+                        info!("JSON exported to: {}", output_path);
+                    } else {
+                        println!("{:#?}", positions);
+                    }
+                }
+            }
         }
 
         _ => unreachable!(),

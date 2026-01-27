@@ -223,6 +223,20 @@ async fn main() -> Result<()> {
             Command::new("positions")
                 .about("List positions for a trading account")
                 .arg(account_arg.clone())
+                .arg(
+                    Arg::new("format")
+                        .long("format")
+                        .help("Output format: 'json' (default) or 'csv'")
+                        .default_value("json")
+                        .value_parser(["json", "csv"]),
+                )
+                .arg(
+                    Arg::new("output")
+                        .short('o')
+                        .long("output")
+                        .help("Output file path (if not specified, output goes to stdout)")
+                        .value_parser(clap::value_parser!(String)),
+                )
         )
         .arg(
             Arg::new("credentials")
