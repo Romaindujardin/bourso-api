@@ -169,9 +169,15 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
                 info!("To validate your identity, please open the BoursoBank app and validate the login request.");
 
                 // Loop until MFA is ready, timeout after 5 minutes
-                let mut wait_time = 0;
-                let wait_interval = 5;
+                let wait_interval = 8;
                 let max_wait_time = 300;
+
+                // Initial grace delay so the user has time to receive the push notification and take their phone
+                info!("Attente de la notification sur votre application mobile (première vérification dans {}s)...", wait_interval);
+                tokio::time::sleep(std::time::Duration::from_secs(wait_interval)).await;
+                let mut wait_time = wait_interval;
+                let mut consecutive_errors = 0;
+
                 loop {
                     info!(
                         "Checking MFA status... (waited {}s/{})",
@@ -187,6 +193,7 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
                         .await
                     {
                         Ok(mfa_validated) => {
+                            consecutive_errors = 0;
                             if mfa_validated {
                                 break;
                             }
@@ -222,6 +229,16 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
                                     .await;
                             }
                             _ => {
+                                consecutive_errors += 1;
+                                if consecutive_errors <= 3 && wait_time < max_wait_time {
+                                    warn!(
+                                        "MFA check en cours, attente de votre validation sur l'application ({}/3)...",
+                                        consecutive_errors
+                                    );
+                                    wait_time += wait_interval;
+                                    tokio::time::sleep(std::time::Duration::from_secs(wait_interval)).await;
+                                    continue;
+                                }
                                 debug!("{:#?}", e);
                                 return Err(e);
                             }

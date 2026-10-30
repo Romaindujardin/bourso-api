@@ -64,6 +64,8 @@ pub struct BoursoWebClient {
     cookie_store: Arc<CookieStoreMutex>,
     /// Bourso Web current configuration
     pub config: Config,
+    /// Consistent User-Agent across all session requests
+    pub user_agent: String,
 }
 
 #[derive(Debug, Clone, Serialize, Deserialize, PartialEq)]
@@ -107,6 +109,7 @@ impl BoursoWebClient {
         let cookie_store = CookieStore::new(None);
         let cookie_store = CookieStoreMutex::new(cookie_store);
         let cookie_store = Arc::new(cookie_store);
+        let selected_ua = "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36".to_string();
         BoursoWebClient {
             client: reqwest::Client::builder()
                 .redirect(reqwest::redirect::Policy::none())
@@ -121,6 +124,7 @@ impl BoursoWebClient {
             token: String::new(),
             password: String::new(),
             config: Config::default(),
+            user_agent: selected_ua,
         }
     }
 
@@ -131,21 +135,8 @@ impl BoursoWebClient {
     /// The headers as a `reqwest::header::HeaderMap`.
     #[cfg(not(tarpaulin_include))]
     fn get_headers(&self) -> reqwest::header::HeaderMap {
-        use rand::prelude::IndexedRandom;
-
         let mut headers = reqwest::header::HeaderMap::new();
-        let uas = [
-            // Chrome on Windows
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
-            // Chrome on MacOS
-            "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/143.0.0.0 Safari/537.36",
-            // Firefox on Windows
-            "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:146.0) Gecko/20100101 Firefox/146.0",
-        ];
-        let ua = uas.choose(&mut rand::rng()).unwrap();
-
-        headers.insert("user-agent", ua.parse().unwrap());
-
+        headers.insert("user-agent", self.user_agent.parse().unwrap());
         headers
     }
 
@@ -435,6 +426,7 @@ impl BoursoWebClient {
             .post(url)
             .body(payload.to_string())
             .header("Content-Type", "application/json; charset=utf-8")
+            .headers(self.get_headers())
             .send()
             .await?;
 
@@ -442,6 +434,12 @@ impl BoursoWebClient {
 
         if status_code != 200 {
             let body = res.text().await?;
+            debug!("MFA check status {}: {}", status_code, body);
+            // Si BoursoBank renvoie 401 ou code 35 pendant que l'utilisateur est sur son téléphone
+            // ou n'a pas encore validé, ne pas planter immédiatement : attendre la validation effective.
+            if status_code == 401 || body.contains("code\":35") || body.contains("autre appareil") {
+                return Ok(false);
+            }
             error!("{}", body);
             bail!("Could not submit MFA code, status code: {}", status_code);
         }
