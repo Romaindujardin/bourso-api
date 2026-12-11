@@ -220,6 +220,18 @@ async fn main() -> Result<()> {
                 )
         )
         .subcommand(
+            Command::new("summary")
+                .about("Get cash, valuation and positions for a trading account as JSON")
+                .arg(account_arg.clone())
+                .arg(
+                    Arg::new("output")
+                        .short('o')
+                        .long("output")
+                        .help("Output file path (if not specified, output goes to stdout)")
+                        .value_parser(clap::value_parser!(String)),
+                )
+        )
+        .subcommand(
             Command::new("positions")
                 .about("List positions for a trading account")
                 .arg(account_arg.clone())

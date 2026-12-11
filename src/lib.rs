@@ -120,6 +120,7 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
         Some(("accounts", _))
         | Some(("transactions", _))
         | Some(("positions", _))
+        | Some(("summary", _))
         | Some(("balance", _))
         | Some(("trade", _))
         | Some(("transfer", _)) => (),
@@ -451,6 +452,66 @@ pub async fn parse_matches(matches: ArgMatches) -> Result<()> {
                         println!("{:#?}", transactions);
                     }
                 }
+            }
+        }
+
+        Some(("summary", summary_matches)) => {
+            accounts = web_client.get_accounts(None).await?;
+
+            let account_id = summary_matches
+                .get_one::<String>("account")
+                .map(|s| s.as_str())
+                .unwrap();
+            let output_file = summary_matches
+                .get_one::<String>("output")
+                .map(|s| s.as_str());
+
+            let account = accounts
+                .iter()
+                .find(|a| a.id == account_id)
+                .context("Account not found. Are you sure you have access to it? Run `bourso accounts` to list your accounts")?;
+
+            if account.kind != AccountKind::Trading {
+                return Err(anyhow::anyhow!("Account is not a trading account. Use `bourso transactions` for banking accounts."));
+            }
+
+            let snapshot = web_client.get_trading_snapshot(account).await?;
+            let account_summary = snapshot
+                .account
+                .context("Trading summary has no account section")?;
+            let positions = snapshot.positions;
+            info!(
+                "Trading summary for {}: balance {:.2}, cash {:.2}, {} positions",
+                account_summary.name,
+                account_summary.balance.value,
+                account_summary.cash.value,
+                positions.as_ref().map(Vec::len).unwrap_or(0)
+            );
+
+            let payload = serde_json::json!({
+                "schema": "bourso-sidecar/trading-summary/v1",
+                "accountId": account.id,
+                "name": account_summary.name,
+                "currency": account_summary.currency,
+                "balance": account_summary.balance.value,
+                "cash": account_summary.cash.value,
+                "valuation": account_summary.valuation.value,
+                "total": account_summary.total.value,
+                "positions": positions,
+            });
+            let json_content = serde_json::to_string(&payload)
+                .context("Failed to serialize trading summary to JSON")?;
+
+            if let Some(output_path) = output_file {
+                use std::fs::File;
+                use std::io::Write;
+                let mut file = File::create(output_path)
+                    .context(format!("Failed to create output file: {}", output_path))?;
+                file.write_all(json_content.as_bytes())
+                    .context(format!("Failed to write to output file: {}", output_path))?;
+                info!("JSON exported to: {}", output_path);
+            } else {
+                println!("{}", json_content);
             }
         }
 

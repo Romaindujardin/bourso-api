@@ -319,6 +319,36 @@ List positions for your trading accounts:
 ./bourso-cli positions --account ...
 ```
 
+### Trading Account Summary (cash and positions)
+
+Get the real cash balance, the valuation and the positions of a trading account in one JSON object:
+
+```bash
+./bourso-cli summary --account <account_id>
+```
+
+The command returns:
+
+```json
+{
+  "schema": "bourso-sidecar/trading-summary/v1",
+  "accountId": "...",
+  "name": "PEA",
+  "currency": "EUR",
+  "balance": 15420.75,
+  "cash": 120.75,
+  "valuation": 15300.0,
+  "total": 15420.75,
+  "positions": []
+}
+```
+
+`balance` is the account total reported by Bourso (cash + positions). `cash` is the cash balance reported by Bourso. `valuation` is the value of the positions. `total` is Bourso's total field, exposed for diagnostics. Do not compute the cash as `balance - positions`: the positions list can be partial or empty, and a sold position may not be listed.
+
+If Bourso does not return the positions section, `positions` is `null`. An empty array means that the account really has no position. Consumers must not delete stored positions when the field is `null`.
+
+Use `--output <file>` to write the JSON to a file.
+
 ## CSV Export Format
 
 When using `--format csv`, transactions are exported with the following columns:

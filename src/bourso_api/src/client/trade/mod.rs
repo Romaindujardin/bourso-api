@@ -34,6 +34,23 @@ impl BoursoWebClient {
         Ok(summary)
     }
 
+    /// Get the account totals and the positions of a trading account in one call.
+    ///
+    /// The totals include the real cash balance reported by Bourso, which cannot
+    /// be derived reliably from the account balance and the positions alone.
+    #[cfg(not(tarpaulin_include))]
+    pub async fn get_trading_snapshot(
+        &self,
+        account: &Account,
+    ) -> Result<TradingAccountSnapshot> {
+        if account.kind != AccountKind::Trading {
+            return Err(anyhow::anyhow!("Account is not a trading account"));
+        }
+
+        let summary = self.get_trading_summary(account.clone()).await?;
+        Ok(TradingAccountSnapshot::from_summary(summary))
+    }
+
     /// Get the positions list for a trading account.
     ///
     /// # Arguments
@@ -45,22 +62,11 @@ impl BoursoWebClient {
     /// A vector of positions for the given account.
     #[cfg(not(tarpaulin_include))]
     pub async fn get_trading_positions(&self, account: &Account) -> Result<Vec<PositionSummary>> {
-        if account.kind != AccountKind::Trading {
-            return Err(anyhow::anyhow!("Account is not a trading account"));
-        }
-
-        let summary = self.get_trading_summary(account.clone()).await?;
-
-        // Find the positions item in the summary
-        for item in summary {
-            if item.id == "positions" {
-                if let Some(positions) = item.positions {
-                    return Ok(positions);
-                }
-            }
-        }
-
-        Ok(Vec::new())
+        Ok(self
+            .get_trading_snapshot(account)
+            .await?
+            .positions
+            .unwrap_or_default())
     }
 }
 
@@ -129,6 +135,39 @@ pub struct SummaryValue {
     pub currency: Option<String>,
 }
 
+/// Totals and positions of a trading account, as returned by Bourso.
+#[derive(Debug, Clone)]
+pub struct TradingAccountSnapshot {
+    /// `None` when Bourso did not return the account section.
+    pub account: Option<AccountSummary>,
+    /// `None` when Bourso did not return the positions section. An empty
+    /// vector means that the account really has no position.
+    pub positions: Option<Vec<PositionSummary>>,
+}
+
+impl TradingAccountSnapshot {
+    /// Build a snapshot from the items returned by the trading summary endpoint.
+    pub fn from_summary(summary: Vec<TradingSummaryItem>) -> Self {
+        let mut account = None;
+        let mut positions = None;
+
+        for item in summary {
+            let TradingSummaryItem {
+                id,
+                account: item_account,
+                positions: item_positions,
+            } = item;
+            match id.as_str() {
+                "account" => account = item_account,
+                "positions" => positions = item_positions,
+                _ => {}
+            }
+        }
+
+        Self { account, positions }
+    }
+}
+
 #[derive(Default, Debug, Clone, PartialEq, Serialize, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct AccountSummary {
@@ -191,6 +230,129 @@ fn escape_csv_field(field: &str) -> String {
         format!("\"{}\"", field.replace('"', "\"\""))
     } else {
         field.to_string()
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn amount(value: f64, decimals: u64) -> SummaryValue {
+        SummaryValue {
+            value,
+            decimals,
+            currency: Some("EUR".to_string()),
+        }
+    }
+
+    fn account_summary() -> AccountSummary {
+        AccountSummary {
+            name: "PEA".to_string(),
+            currency: "EUR".to_string(),
+            type_category: "TRADING".to_string(),
+            activation_date: "2020-01-01".to_string(),
+            balance: amount(15420.75, 2),
+            cash: amount(120.75, 2),
+            valuation: amount(15300.0, 2),
+            total: amount(15420.75, 2),
+            gain_loss: amount(0.0, 2),
+            gain_loss_percent: amount(0.0, 2),
+            liquidation_amount: amount(15420.75, 2),
+            contribution: 10000.0,
+        }
+    }
+
+    #[test]
+    fn from_summary_extracts_cash_and_positions() {
+        let summary = vec![
+            TradingSummaryItem {
+                id: "account".to_string(),
+                account: Some(account_summary()),
+                positions: None,
+            },
+            TradingSummaryItem {
+                id: "positions".to_string(),
+                account: None,
+                positions: Some(vec![PositionSummary {
+                    symbol: "1rTCW8".to_string(),
+                    label: "AMUNDI ETF".to_string(),
+                    permalink: String::new(),
+                    quantity: amount(30.0, 0),
+                    buying_price: amount(400.0, 2),
+                    amount: amount(15300.0, 2),
+                    last: amount(510.0, 2),
+                    var: amount(0.0, 2),
+                    gain_loss: amount(3300.0, 2),
+                    gain_loss_percent: amount(27.5, 2),
+                    last_movement_date: "2026-01-01".to_string(),
+                }]),
+            },
+        ];
+
+        let snapshot = TradingAccountSnapshot::from_summary(summary);
+        let account = snapshot.account.unwrap();
+        assert_eq!(account.cash.value, 120.75);
+        assert_eq!(account.balance.value, 15420.75);
+        assert_eq!(snapshot.positions.unwrap().len(), 1);
+    }
+
+    #[test]
+    fn from_summary_marks_missing_positions_as_unknown() {
+        let snapshot = TradingAccountSnapshot::from_summary(vec![TradingSummaryItem {
+            id: "account".to_string(),
+            account: Some(account_summary()),
+            positions: None,
+        }]);
+
+        assert!(snapshot.account.is_some());
+        assert!(snapshot.positions.is_none());
+    }
+
+    #[test]
+    fn from_summary_keeps_an_explicit_empty_positions_section() {
+        let snapshot = TradingAccountSnapshot::from_summary(vec![
+            TradingSummaryItem {
+                id: "account".to_string(),
+                account: Some(account_summary()),
+                positions: None,
+            },
+            TradingSummaryItem {
+                id: "positions".to_string(),
+                account: None,
+                positions: Some(vec![]),
+            },
+        ]);
+
+        assert_eq!(snapshot.positions, Some(vec![]));
+    }
+
+    #[test]
+    fn from_summary_marks_missing_account_as_unknown() {
+        let snapshot = TradingAccountSnapshot::from_summary(vec![]);
+        assert!(snapshot.account.is_none());
+        assert!(snapshot.positions.is_none());
+    }
+
+    #[test]
+    fn position_summary_serializes_camel_case_fields() {
+        let position = PositionSummary {
+            symbol: "1rTCW8".to_string(),
+            label: "AMUNDI ETF".to_string(),
+            permalink: String::new(),
+            quantity: amount(30.0, 0),
+            buying_price: amount(400.0, 2),
+            amount: amount(15300.0, 2),
+            last: amount(510.0, 2),
+            var: amount(0.0, 2),
+            gain_loss: amount(3300.0, 2),
+            gain_loss_percent: amount(27.5, 2),
+            last_movement_date: "2026-01-01".to_string(),
+        };
+
+        let json = serde_json::to_value(position).unwrap();
+        assert!(json.get("buyingPrice").is_some());
+        assert!(json.get("buying_price").is_none());
+        assert_eq!(json["quantity"]["value"], 30.0);
     }
 }
 
